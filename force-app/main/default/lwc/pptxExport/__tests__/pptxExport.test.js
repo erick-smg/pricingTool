@@ -85,6 +85,110 @@ describe("exportQuoteToPowerPoint", () => {
     expect(bytes[3]).toBe(0x04);
   });
 
+  // The ZIP is written with "store" (no compression), so entries can be read straight out of
+  // the local file headers.
+  function readPackage() {
+    const bytes = blobPartsByCall[0][0];
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const parts = {};
+    let pos = 0;
+    while (view.getUint32(pos, true) === 0x04034b50) {
+      const size = view.getUint32(pos + 18, true);
+      const nameLength = view.getUint16(pos + 26, true);
+      const extraLength = view.getUint16(pos + 28, true);
+      const nameStart = pos + 30;
+      const dataStart = nameStart + nameLength + extraLength;
+      const name = Buffer.from(bytes.slice(nameStart, nameStart + nameLength)).toString("utf8");
+      parts[name] = Buffer.from(bytes.slice(dataStart, dataStart + size)).toString("utf8");
+      pos = dataStart + size;
+    }
+    return parts;
+  }
+
+  function relationships(xml) {
+    return Array.from(
+      xml.matchAll(/<Relationship [^>]*Type="([^"]+)"[^>]*Target="([^"]+)"/g)
+    ).map(([, type, target]) => ({ type: type.split("/").pop(), target }));
+  }
+
+  // Resolves a relationship target against the folder of the part that owns the .rels file.
+  function resolveTarget(relsName, target) {
+    // "ppt/_rels/presentation.xml.rels" -> "ppt/"; the package-level "_rels/.rels" -> "".
+    const ownerDir = relsName.replace(/_rels\/[^/]*\.rels$/, "");
+    const segments = (ownerDir + target).split("/");
+    const resolved = [];
+    for (const segment of segments) {
+      if (segment === "..") {
+        resolved.pop();
+      } else if (segment && segment !== ".") {
+        resolved.push(segment);
+      }
+    }
+    return resolved.join("/");
+  }
+
+  // These are what PowerPoint needs to open the file without "Repair" - and to open a
+  // downloaded copy in Protected View without the user having to Unblock it first.
+  it("includes every part PowerPoint requires to open the file without repair", () => {
+    exportQuoteToPowerPoint(sampleQuote());
+    const parts = readPackage();
+
+    expect(Object.keys(parts)[0]).toBe("[Content_Types].xml");
+    expect(
+      relationships(parts["ppt/slideLayouts/_rels/slideLayout1.xml.rels"])
+    ).toContainEqual({ type: "slideMaster", target: "../slideMasters/slideMaster1.xml" });
+
+    const presentationRelTypes = relationships(
+      parts["ppt/_rels/presentation.xml.rels"]
+    ).map((rel) => rel.type);
+    expect(presentationRelTypes).toEqual(
+      expect.arrayContaining(["slideMaster", "slide", "presProps", "theme"])
+    );
+    expect(parts["ppt/presProps.xml"]).toContain("<p:presentationPr");
+    expect(parts["ppt/slideMasters/slideMaster1.xml"]).toContain("<p:txStyles>");
+    expect(parts["docProps/core.xml"]).not.toMatch(/\.\d{3}Z</);
+  });
+
+  it("has a content type for every part and a real part behind every relationship", () => {
+    exportQuoteToPowerPoint(sampleQuote());
+    const parts = readPackage();
+    const contentTypes = parts["[Content_Types].xml"];
+
+    for (const name of Object.keys(parts)) {
+      if (name === "[Content_Types].xml" || name.endsWith(".rels")) {
+        continue;
+      }
+      expect(contentTypes).toContain(`PartName="/${name}"`);
+    }
+
+    for (const relsName of Object.keys(parts).filter((name) => name.endsWith(".rels"))) {
+      for (const rel of relationships(parts[relsName])) {
+        expect(Object.keys(parts)).toContain(resolveTarget(relsName, rel.target));
+      }
+    }
+  });
+
+  it("writes only well-formed XML, even with special characters in line items", () => {
+    exportQuoteToPowerPoint(
+      sampleQuote({
+        lines: [
+          { description: `Pulse & <Long Form> "quoted" it's — ©`, totalPrice: 1, isOneTime: false },
+          { description: "Superorder (Pricing TBD)", totalPrice: 0, isOneTime: false, isPriceTbd: true }
+        ]
+      })
+    );
+    const parts = readPackage();
+
+    for (const [name, xml] of Object.entries(parts)) {
+      const doc = new DOMParser().parseFromString(xml, "application/xml");
+      expect({ name, error: doc.getElementsByTagName("parsererror").length }).toEqual({
+        name,
+        error: 0
+      });
+    }
+    expect(parts["ppt/slides/slide1.xml"]).toContain("<a:t>TBD</a:t>");
+  });
+
   it("does not throw when there are no line items", () => {
     expect(() =>
       exportQuoteToPowerPoint(sampleQuote({ lines: [] }))

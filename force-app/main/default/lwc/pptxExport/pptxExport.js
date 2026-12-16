@@ -10,7 +10,8 @@
  */
 
 const EMU_PER_INCH = 914400;
-const SLIDE_W_IN = 13.333;
+// Exactly PowerPoint's own 16:9 widescreen size (12,192,000 EMU), not a rounded 13.333".
+const SLIDE_W_IN = 12192000 / EMU_PER_INCH;
 const SLIDE_H_IN = 7.5;
 
 function emu(inches) {
@@ -248,7 +249,7 @@ function buildSlideXml(data) {
         rowY,
         cardW * 0.29,
         rowH,
-        paragraph(run(formatCurrency(line.totalPrice, data.currencyCode), { size: fontSz, bold: true, color: "211F1B" }), {
+        paragraph(run(line.isPriceTbd ? "TBD" : formatCurrency(line.totalPrice, data.currencyCode), { size: fontSz, bold: true, color: "211F1B" }), {
           align: "r"
         })
       )
@@ -310,6 +311,15 @@ function buildSlideXml(data) {
 
 // ---------------------------------------------------------------------------
 // Static OOXML package parts - boilerplate PowerPoint expects around the slide itself.
+//
+// PowerPoint is far stricter than the OOXML schema here: if any of the following is missing it
+// reports the file as corrupt, refuses to open it in Protected View (so a downloaded copy has
+// to be "Unblocked" in Windows file properties first), and then offers to "Repair" it:
+//   - the slide layout's relationship back to its slide master
+//   - the presentation properties part (presProps.xml) - the spec requires exactly one
+//   - the presentation's own relationship to the theme
+//   - the slide master's text styles (txStyles)
+// Keep all of them when changing this file; pptxExport.test.js checks they're present.
 // ---------------------------------------------------------------------------
 
 const CONTENT_TYPES_XML =
@@ -318,6 +328,9 @@ const CONTENT_TYPES_XML =
   `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
   `<Default Extension="xml" ContentType="application/xml"/>` +
   `<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>` +
+  `<Override PartName="/ppt/presProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presProps+xml"/>` +
+  `<Override PartName="/ppt/viewProps.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.viewProps+xml"/>` +
+  `<Override PartName="/ppt/tableStyles.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml"/>` +
   `<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>` +
   `<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>` +
   `<Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>` +
@@ -348,7 +361,27 @@ const PRESENTATION_RELS_XML =
   `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
   `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="slideMasters/slideMaster1.xml"/>` +
   `<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>` +
+  `<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/presProps" Target="presProps.xml"/>` +
+  `<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/viewProps" Target="viewProps.xml"/>` +
+  `<Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>` +
+  `<Relationship Id="rId6" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles" Target="tableStyles.xml"/>` +
   `</Relationships>`;
+
+const PRES_PROPS_XML =
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+  `<p:presentationPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"/>`;
+
+const VIEW_PROPS_XML =
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+  `<p:viewPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">` +
+  `<p:normalViewPr><p:restoredLeft sz="15620"/><p:restoredTop sz="94660"/></p:normalViewPr>` +
+  `<p:gridSpacing cx="76200" cy="76200"/>` +
+  `</p:viewPr>`;
+
+// def = PowerPoint's built-in "No Style, No Grid" table style id.
+const TABLE_STYLES_XML =
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+  `<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>`;
 
 const THEME_XML =
   `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
@@ -388,6 +421,11 @@ const SLIDE_MASTER_XML =
   `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld>` +
   `<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>` +
   `<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>` +
+  `<p:txStyles>` +
+  `<p:titleStyle><a:lvl1pPr algn="l"><a:defRPr sz="4400"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mj-lt"/></a:defRPr></a:lvl1pPr></p:titleStyle>` +
+  `<p:bodyStyle><a:lvl1pPr algn="l"><a:defRPr sz="2800"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:lvl1pPr></p:bodyStyle>` +
+  `<p:otherStyle><a:lvl1pPr algn="l"><a:defRPr sz="1800"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/></a:defRPr></a:lvl1pPr></p:otherStyle>` +
+  `</p:txStyles>` +
   `</p:sldMaster>`;
 
 const SLIDE_MASTER_RELS_XML =
@@ -406,7 +444,9 @@ const SLIDE_LAYOUT_XML =
 
 const SLIDE_LAYOUT_RELS_XML =
   `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-  `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>`;
+  `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+  `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/slideMaster1.xml"/>` +
+  `</Relationships>`;
 
 const SLIDE_RELS_XML =
   `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
@@ -415,7 +455,8 @@ const SLIDE_RELS_XML =
   `</Relationships>`;
 
 function coreXml() {
-  const now = new Date().toISOString();
+  // W3CDTF without milliseconds - Office is picky about fractional seconds here.
+  const now = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">` +
@@ -583,6 +624,9 @@ export function exportQuoteToPowerPoint(data) {
     { name: "docProps/app.xml", data: stringToBytes(APP_XML) },
     { name: "ppt/presentation.xml", data: stringToBytes(PRESENTATION_XML) },
     { name: "ppt/_rels/presentation.xml.rels", data: stringToBytes(PRESENTATION_RELS_XML) },
+    { name: "ppt/presProps.xml", data: stringToBytes(PRES_PROPS_XML) },
+    { name: "ppt/viewProps.xml", data: stringToBytes(VIEW_PROPS_XML) },
+    { name: "ppt/tableStyles.xml", data: stringToBytes(TABLE_STYLES_XML) },
     { name: "ppt/theme/theme1.xml", data: stringToBytes(THEME_XML) },
     { name: "ppt/slideMasters/slideMaster1.xml", data: stringToBytes(SLIDE_MASTER_XML) },
     { name: "ppt/slideMasters/_rels/slideMaster1.xml.rels", data: stringToBytes(SLIDE_MASTER_RELS_XML) },

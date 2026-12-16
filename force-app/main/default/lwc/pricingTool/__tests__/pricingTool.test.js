@@ -1624,3 +1624,287 @@ describe("c-pricing-tool", () => {
     expect(toggle.checked).toBe(false);
   });
 });
+
+describe("c-pricing-tool product search", () => {
+  let scrollIntoView;
+
+  beforeEach(() => {
+    scrollIntoView = jest.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+  });
+
+  afterEach(() => {
+    while (document.body.firstChild) {
+      document.body.removeChild(document.body.firstChild);
+    }
+    delete Element.prototype.scrollIntoView;
+  });
+
+  async function search(element, term) {
+    const input = element.shadowRoot.querySelector(
+      '[data-id="product-search-input"]'
+    );
+    input.value = term;
+    input.dispatchEvent(new CustomEvent("change", { detail: { value: term } }));
+    await flush();
+    return input;
+  }
+
+  function resultOptions(element) {
+    return Array.from(
+      element.shadowRoot.querySelectorAll("[data-result-id]")
+    );
+  }
+
+  it("lists matching products for a typed word", async () => {
+    const element = createTool();
+    await flush();
+
+    await search(element, "sms");
+
+    const options = resultOptions(element);
+    expect(options.map((option) => option.dataset.resultId)).toEqual([
+      "sms-survey-invite"
+    ]);
+    expect(options[0].textContent).toContain("SMS Survey Invite");
+  });
+
+  it("matches on keywords that are not in the product name", async () => {
+    const element = createTool();
+    await flush();
+
+    await search(element, "call center");
+
+    const ids = resultOptions(element).map((option) => option.dataset.resultId);
+    expect(ids).toContain("agent-track");
+  });
+
+  it("switches the product on, clears the search, and scrolls to it when a result is clicked", async () => {
+    const element = createTool();
+    await flush();
+
+    await search(element, "sms");
+    resultOptions(element)[0].click();
+    await flush();
+    await flush();
+
+    const toggle = element.shadowRoot.querySelector(
+      '[data-id="sms-survey-invite-toggle"]'
+    );
+    expect(toggle.checked).toBe(true);
+    expect(resultOptions(element)).toHaveLength(0);
+    expect(
+      element.shadowRoot.querySelector('[data-id="product-search-input"]').value
+    ).toBe("");
+
+    const invitesInput = element.shadowRoot.querySelector(
+      '[data-id="sms-survey-invites-input"]'
+    );
+    expect(invitesInput).not.toBeNull();
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(scrollIntoView.mock.contexts || scrollIntoView.mock.instances).toContain(
+      invitesInput
+    );
+  });
+
+  it("selects the highlighted result with Enter and adds an Ignite EX item", async () => {
+    const element = createTool();
+    await flush();
+
+    const input = await search(element, "pulse");
+    expect(resultOptions(element)[0].dataset.resultId).toBe("ignite-ex-pulse");
+
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await flush();
+    await flush();
+
+    expect(
+      element.shadowRoot.querySelector('[data-id="ignite-ex-toggle"]').checked
+    ).toBe(true);
+    expect(
+      element.shadowRoot.querySelector('[data-id="ignite-ex-items"]').value
+    ).toContain("pulse");
+    expect(
+      element.shadowRoot.querySelector('[data-id="ignite-ex-pulse-quantity"]')
+        .value
+    ).toBe(1);
+  });
+
+  it("moves the highlight with the arrow keys and closes with Escape", async () => {
+    const element = createTool();
+    await flush();
+
+    const input = await search(element, "ignite");
+    let options = resultOptions(element);
+    expect(options.length).toBeGreaterThan(1);
+    expect(options[0].getAttribute("aria-selected")).toBe("true");
+
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+    await flush();
+    options = resultOptions(element);
+    expect(options[0].getAttribute("aria-selected")).toBe("false");
+    expect(options[1].getAttribute("aria-selected")).toBe("true");
+
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await flush();
+    expect(resultOptions(element)).toHaveLength(0);
+  });
+
+  it("gives a quantity add-on a quantity of 1 when picked", async () => {
+    const element = createTool();
+    await flush();
+
+    await search(element, "language");
+    const option = resultOptions(element).find(
+      (candidate) => candidate.dataset.resultId === "addon-additionalLanguages"
+    );
+    option.click();
+    await flush();
+
+    const input = element.shadowRoot.querySelector(
+      '[data-field="additionalLanguages"]'
+    );
+    expect(input.value).toBe(1);
+  });
+
+  it("marks products that are already on the quote as Added", async () => {
+    const element = createTool();
+    await flush();
+
+    const toggle = element.shadowRoot.querySelector(
+      '[data-id="case-management-toggle"]'
+    );
+    toggle.checked = true;
+    toggle.dispatchEvent(new CustomEvent("change"));
+    await flush();
+
+    await search(element, "case");
+    const option = resultOptions(element).find(
+      (candidate) => candidate.dataset.resultId === "case-premium"
+    );
+    expect(option.textContent).toContain("Added");
+  });
+
+  it("says so when nothing matches", async () => {
+    const element = createTool();
+    await flush();
+
+    await search(element, "zzzz");
+
+    expect(resultOptions(element)).toHaveLength(0);
+    const message = element.shadowRoot.querySelector(
+      '[data-id="product-search-no-results"]'
+    );
+    expect(message.textContent).toContain("zzzz");
+  });
+});
+
+describe("c-pricing-tool Superorder", () => {
+  afterEach(() => {
+    while (document.body.firstChild) {
+      document.body.removeChild(document.body.firstChild);
+    }
+  });
+
+  async function check(element, dataId, checked = true) {
+    const input = element.shadowRoot.querySelector(`[data-id="${dataId}"]`);
+    input.checked = checked;
+    input.dispatchEvent(new CustomEvent("change"));
+    await flush();
+  }
+
+  function summaryRow(element, text) {
+    return Array.from(element.shadowRoot.querySelectorAll("tr")).find((row) =>
+      row.textContent.includes(text)
+    );
+  }
+
+  it("is only offered inside Reputation Management", async () => {
+    const element = createTool();
+    await flush();
+
+    expect(
+      element.shadowRoot.querySelector('[data-id="superorder-toggle"]')
+    ).toBeNull();
+
+    await check(element, "rr-toggle");
+
+    expect(
+      element.shadowRoot.querySelector('[data-id="superorder-toggle"]')
+    ).not.toBeNull();
+  });
+
+  it("adds a Pricing TBD line that does not change the quote total", async () => {
+    const element = createTool();
+    await flush();
+    await check(element, "rr-toggle");
+
+    const rowBefore = summaryRow(element, "Superorder");
+    expect(rowBefore).toBeUndefined();
+    const totalsBefore = element.shadowRoot.querySelector(
+      ".slds-text-heading_medium lightning-formatted-number"
+    ).value;
+
+    await check(element, "superorder-toggle");
+
+    const row = summaryRow(element, "Superorder");
+    expect(row).toBeDefined();
+    expect(row.textContent).toContain(
+      "Reputation Management — Superorder (Pricing TBD)"
+    );
+    expect(row.querySelector('[data-id="price-tbd"]').textContent).toBe("TBD");
+    expect(row.querySelector("lightning-formatted-number")).toBeNull();
+    expect(
+      element.shadowRoot.querySelector('[data-id="superorder-tbd-note"]')
+        .textContent
+    ).toContain("pricing is TBD");
+    expect(
+      element.shadowRoot.querySelector(
+        ".slds-text-heading_medium lightning-formatted-number"
+      ).value
+    ).toBe(totalsBefore);
+  });
+
+  it("is cleared when Reputation Management is switched off", async () => {
+    const element = createTool();
+    await flush();
+    await check(element, "rr-toggle");
+    await check(element, "superorder-toggle");
+
+    await check(element, "rr-toggle", false);
+    expect(summaryRow(element, "Superorder")).toBeUndefined();
+
+    await check(element, "rr-toggle");
+    expect(
+      element.shadowRoot.querySelector('[data-id="superorder-toggle"]').checked
+    ).toBe(false);
+    expect(summaryRow(element, "Superorder")).toBeUndefined();
+  });
+
+  it("can be found and added from the product search", async () => {
+    const element = createTool();
+    await flush();
+
+    const input = element.shadowRoot.querySelector(
+      '[data-id="product-search-input"]'
+    );
+    input.value = "super";
+    input.dispatchEvent(new CustomEvent("change", { detail: { value: "super" } }));
+    await flush();
+
+    const option = element.shadowRoot.querySelector(
+      '[data-result-id="superorder"]'
+    );
+    expect(option).not.toBeNull();
+    option.click();
+    await flush();
+
+    expect(
+      element.shadowRoot.querySelector('[data-id="rr-toggle"]').checked
+    ).toBe(true);
+    expect(
+      element.shadowRoot.querySelector('[data-id="superorder-toggle"]').checked
+    ).toBe(true);
+    expect(summaryRow(element, "Superorder")).toBeDefined();
+  });
+});

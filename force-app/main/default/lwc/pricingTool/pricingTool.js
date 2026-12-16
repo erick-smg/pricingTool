@@ -212,6 +212,13 @@ const REPUTATION_EXTRA_LABELS = {
   listingsManagement: "Listings Management",
   localPages: "Local pages"
 };
+// Superorder is its own product line under Reputation Management, but its pricing hasn't been
+// set yet - it syncs at $0 so it's tracked on the Opportunity, flagged "Pricing TBD"
+// everywhere it's shown. When a price is agreed, set SUPERORDER_ANNUAL_PRICE (USD, per year)
+// and the line picks it up; isPriceTbd switches off on its own.
+const SUPERORDER_PRODUCT_CODE = "RR-SUPERORDER";
+const SUPERORDER_ANNUAL_PRICE = null;
+const SUPERORDER_LABEL = "Superorder";
 const ADDITIONAL_SURVEY_TYPE_LABELS = {
   postship: "Postship",
   closeTheLoop: "Close the Loop"
@@ -366,6 +373,323 @@ function communityInputValue(raw, fallback) {
   return value;
 }
 
+// ---- Product / feature search ----
+// Every entry a seller can jump to from the search box. `select` switches the product on (the
+// same state changes its own checkbox/input handler makes) and `focus` names the control to
+// scroll to afterwards, so the seller lands right where they finish configuring it. Keywords
+// are extra words sellers actually type ("employee", "text", "reviews") that aren't in the label.
+const SEARCH_RESULT_LIMIT = 8;
+
+function enableIgniteExItem(cmp, key) {
+  cmp.igniteExEnabled = true;
+  if (!cmp.igniteExSelectedItems.includes(key)) {
+    cmp.igniteExSelectedItems = [...cmp.igniteExSelectedItems, key];
+  }
+  if (key === "pulse" && !cmp.igniteExPulseQuantity) {
+    cmp.igniteExPulseQuantity = 1;
+  }
+}
+
+function enableIgniteDigitalExtra(cmp, key) {
+  cmp.igniteDigitalEnabled = true;
+  if (!cmp.igniteDigitalExtras.includes(key)) {
+    cmp.igniteDigitalExtras = [...cmp.igniteDigitalExtras, key];
+  }
+}
+
+function enableReputationExtra(cmp, key) {
+  cmp.ratingsReviewsEnabled = true;
+  if (!cmp.reputationManagementExtras.includes(key)) {
+    cmp.reputationManagementExtras = [...cmp.reputationManagementExtras, key];
+  }
+}
+
+// A quantity add-on is "added" by giving it a quantity of 1 when it has none, which the
+// seller can then adjust in the focused input.
+function addOnSearchEntry(field, label, keywords) {
+  return {
+    id: `addon-${field}`,
+    label,
+    group: "Add-On",
+    keywords,
+    focus: `[data-field="${field}"]`,
+    select: (cmp) => {
+      if (!cmp[field]) {
+        cmp[field] = 1;
+      }
+    },
+    isActive: (cmp) => cmp[field] > 0
+  };
+}
+
+function igniteExSearchEntry(key, keywords, focus = '[data-id="ignite-ex-items"]') {
+  return {
+    id: `ignite-ex-${key}`,
+    label: IGNITE_EX_ITEM_LABELS[key],
+    group: "Ignite EX",
+    keywords: `ex employee experience ${keywords}`,
+    focus,
+    select: (cmp) => enableIgniteExItem(cmp, key),
+    isActive: (cmp) =>
+      cmp.igniteExEnabled && cmp.igniteExSelectedItems.includes(key)
+  };
+}
+
+const SEARCH_CATALOG = [
+  {
+    id: "locations",
+    label: "Locations",
+    group: "Quote",
+    keywords: "stores sites units count number of locations",
+    focus: '[data-id="locations-input"]'
+  },
+  {
+    id: "service-tier",
+    label: "Service Tier",
+    group: "Ignite Platform",
+    keywords: "foundational advanced elite package base platform level",
+    focus: '[data-id="service-tier-combobox"]',
+    select: (cmp) => {
+      cmp.includeBasePackage = true;
+    }
+  },
+  {
+    id: "term",
+    label: "Term",
+    group: "Ignite Platform",
+    keywords: "contract length months years 12 24 36 duration",
+    focus: '[data-id="term-combobox"]',
+    select: (cmp) => {
+      cmp.includeBasePackage = true;
+    }
+  },
+  addOnSearchEntry(
+    "additionalLanguages",
+    "Additional Languages",
+    "language translation spanish french multilingual"
+  ),
+  addOnSearchEntry(
+    "additionalSurveys",
+    "Additional Surveys",
+    "survey postship close the loop ctl"
+  ),
+  addOnSearchEntry(
+    "additionalSurveyRevisions",
+    "Additional Survey Revisions",
+    "survey revision change edit"
+  ),
+  addOnSearchEntry(
+    "additionalIntegrations",
+    "Additional Integrations",
+    "integration api data feed connector"
+  ),
+  addOnSearchEntry("additionalBrands", "Additional Brands", "brand banner concept"),
+  addOnSearchEntry(
+    "additionalPerformance",
+    "Additional Performance",
+    "performance insight"
+  ),
+  addOnSearchEntry("additionalAgile", "Additional Agile", "agile analysis research"),
+  addOnSearchEntry(
+    "additionalConsultative",
+    "Additional Consultative",
+    "consultative consulting analyst"
+  ),
+  {
+    id: "agent-track",
+    label: "AgentTrack",
+    group: "Ignite Add-On",
+    keywords: "agent track call center contact center agents phone",
+    focus: '[data-id="agent-count-band-combobox"]',
+    select: (cmp) => {
+      cmp.agentTrackEnabled = true;
+      cmp.agentTrackVariant = "web";
+    },
+    isActive: (cmp) => cmp.agentTrackEnabled
+  },
+  {
+    id: "reputation-management",
+    label: "Reputation Management",
+    group: "Ignite Add-On",
+    keywords: "ratings reviews r&r rr online reviews google yelp premium pro basic",
+    focus: '[data-id="rr-tier-radio-group"]',
+    select: (cmp) => {
+      cmp.ratingsReviewsEnabled = true;
+    },
+    isActive: (cmp) => cmp.ratingsReviewsEnabled
+  },
+  {
+    id: "listings-management",
+    label: "Listings Management",
+    group: "Reputation Management",
+    keywords: "listings directory ratings reviews",
+    focus: '[data-id="reputation-extras"]',
+    select: (cmp) => enableReputationExtra(cmp, "listingsManagement"),
+    isActive: (cmp) =>
+      cmp.ratingsReviewsEnabled &&
+      cmp.reputationManagementExtras.includes("listingsManagement")
+  },
+  {
+    id: "local-pages",
+    label: "Local Pages",
+    group: "Reputation Management",
+    keywords: "local pages seo landing ratings reviews",
+    focus: '[data-id="reputation-extras"]',
+    select: (cmp) => enableReputationExtra(cmp, "localPages"),
+    isActive: (cmp) =>
+      cmp.ratingsReviewsEnabled &&
+      cmp.reputationManagementExtras.includes("localPages")
+  },
+  {
+    id: "superorder",
+    label: SUPERORDER_LABEL,
+    group: "Reputation Management",
+    keywords: "super order superorder online ordering ratings reviews",
+    focus: '[data-id="superorder-toggle"]',
+    select: (cmp) => {
+      cmp.ratingsReviewsEnabled = true;
+      cmp.superorderEnabled = true;
+    },
+    isActive: (cmp) => cmp.ratingsReviewsEnabled && cmp.superorderEnabled
+  },
+  {
+    id: "ignite-ex",
+    label: "Ignite EX",
+    group: "Ignite Add-On",
+    keywords: "ex employee experience engagement",
+    focus: '[data-id="ignite-ex-items"]',
+    select: (cmp) => {
+      cmp.igniteExEnabled = true;
+    },
+    isActive: (cmp) => cmp.igniteExEnabled
+  },
+  igniteExSearchEntry("engagementOneConsultative", "long form annual engagement survey"),
+  igniteExSearchEntry("engagementTwoConsultative", "long form annual engagement survey"),
+  igniteExSearchEntry("pulse", "pulse survey", '[data-id="ignite-ex-pulse-quantity"]'),
+  igniteExSearchEntry("onboard", "onboarding new hire"),
+  igniteExSearchEntry("staggeredOnboard", "onboarding new hire staggered"),
+  igniteExSearchEntry("exit", "exit survey leaver turnover attrition"),
+  igniteExSearchEntry("alwaysOn", "always on continuous listening"),
+  igniteExSearchEntry("agileAnalysesPair", "agile analyses analysis"),
+  igniteExSearchEntry("performanceInsight", "performance insight"),
+  igniteExSearchEntry("consultative", "consultative consulting"),
+  {
+    id: "ignite-communities",
+    label: "Ignite Communities",
+    group: "Ignite Add-On",
+    keywords: "community communities panel insights members recruitment diy",
+    focus: '[data-id="community-tier-combobox"]',
+    select: (cmp) => {
+      cmp.igniteCommunitiesEnabled = true;
+    },
+    isActive: (cmp) => cmp.igniteCommunitiesEnabled
+  },
+  {
+    id: "ignite-digital",
+    label: "Ignite Digital",
+    group: "Ignite Add-On",
+    keywords: "digital web website online",
+    focus: '[data-id="ignite-digital-extras"]',
+    select: (cmp) => {
+      cmp.igniteDigitalEnabled = true;
+    },
+    isActive: (cmp) => cmp.igniteDigitalEnabled
+  },
+  {
+    id: "mouseflow",
+    label: IGNITE_DIGITAL_EXTRA_LABELS.mouseflowConfig,
+    group: "Ignite Digital",
+    keywords: "mouseflow heatmap session replay digital web",
+    focus: '[data-id="mouseflow-tier-radio-group"]',
+    select: (cmp) => enableIgniteDigitalExtra(cmp, "mouseflowConfig"),
+    isActive: (cmp) =>
+      cmp.igniteDigitalEnabled &&
+      cmp.igniteDigitalExtras.includes("mouseflowConfig")
+  },
+  {
+    id: "contact-us",
+    label: IGNITE_DIGITAL_EXTRA_LABELS.contactUs,
+    group: "Ignite Digital",
+    keywords: "contact us inform form digital web",
+    focus: '[data-id="ignite-digital-extras"]',
+    select: (cmp) => enableIgniteDigitalExtra(cmp, "contactUs"),
+    isActive: (cmp) =>
+      cmp.igniteDigitalEnabled && cmp.igniteDigitalExtras.includes("contactUs")
+  },
+  {
+    id: "sms-survey-invite",
+    label: "SMS Survey Invite",
+    group: "Ignite Add-On",
+    keywords: "sms text message texting invites invitation",
+    focus: '[data-id="sms-survey-invites-input"]',
+    select: (cmp) => {
+      cmp.smsSurveyInviteEnabled = true;
+    },
+    isActive: (cmp) => cmp.smsSurveyInviteEnabled
+  },
+  {
+    id: "case-premium",
+    label: "Case Premium",
+    group: "Ignite Add-On",
+    keywords: "case management cases ticket",
+    focus: '[data-id="case-management-toggle"]',
+    select: (cmp) => {
+      cmp.caseManagementEnabled = true;
+    },
+    isActive: (cmp) => cmp.caseManagementEnabled
+  },
+  {
+    id: "setup-fee",
+    label: "Setup Fee",
+    group: "Ignite Add-On",
+    keywords: "setup set up implementation onboarding one-time",
+    focus: '[data-id="setup-fee-toggle"]',
+    select: (cmp) => {
+      cmp.setupFeeEnabled = true;
+    },
+    isActive: (cmp) => cmp.setupFeeEnabled
+  },
+  {
+    id: "discount",
+    label: "Discount",
+    group: "Quote",
+    keywords: "discount percent off price reduction",
+    focus: '[data-id="discount-input"]'
+  }
+];
+
+function searchHaystack(entry) {
+  return `${entry.label} ${entry.group} ${entry.keywords || ""}`.toLowerCase();
+}
+
+// Every word typed must appear somewhere in the entry; entries whose label starts with the
+// query rank first, then entries whose label contains it, then keyword-only matches.
+function findSearchMatches(query) {
+  const normalized = (query || "").trim().toLowerCase();
+  if (!normalized) {
+    return [];
+  }
+  const words = normalized.split(/\s+/);
+  const rank = (entry) => {
+    const label = entry.label.toLowerCase();
+    if (label.startsWith(normalized)) {
+      return 0;
+    }
+    if (label.includes(normalized)) {
+      return 1;
+    }
+    return 2;
+  };
+  return SEARCH_CATALOG.filter((entry) => {
+    const haystack = searchHaystack(entry);
+    return words.every((word) => haystack.includes(word));
+  })
+    .map((entry, index) => ({ entry, index, rank: rank(entry) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .slice(0, SEARCH_RESULT_LIMIT)
+    .map(({ entry }) => entry);
+}
+
 export default class PricingTool extends LightningElement {
   @api recordId;
 
@@ -405,6 +729,7 @@ export default class PricingTool extends LightningElement {
   ratingsReviewsEnabled = false;
   ratingsReviewsTier = "pro";
   reputationManagementExtras = [];
+  superorderEnabled = false;
 
   discountPercent = 0;
 
@@ -440,6 +765,11 @@ export default class PricingTool extends LightningElement {
   communityAdditionalMarketIncentiveFee = 0;
 
   isSyncingProducts = false;
+
+  searchTerm = "";
+  searchActiveIndex = 0;
+  // Selector of the control to scroll to once the selected product's section has rendered.
+  pendingSearchFocus = null;
 
   managedListingManagementReferenceUsd = MANAGED_LISTING_MANAGEMENT_REFERENCE;
 
@@ -1195,9 +1525,21 @@ export default class PricingTool extends LightningElement {
 
   // The true "what's being added to this Opportunity" total - every line item that will
   // sync, not just the base subscription. Matches what Opportunity.Amount will roll up to.
+  get superorderPriceIsTbd() {
+    return SUPERORDER_ANNUAL_PRICE === null || SUPERORDER_ANNUAL_PRICE === undefined;
+  }
+
+  get superorderTbdMessage() {
+    return `${SUPERORDER_LABEL} pricing is TBD. It is added to the Opportunity as a $0 line so it's tracked, and is not included in the quote total.`;
+  }
+
+  // isPriceTbd is display-only (summary table + PowerPoint), so it's added here rather than
+  // on lineItemRequests, which is the payload sent to Apex.
   get lineItemsForDisplay() {
     return this.lineItemRequests.map((line) => ({
       ...line,
+      isPriceTbd:
+        line.productCode === SUPERORDER_PRODUCT_CODE && this.superorderPriceIsTbd,
       key: `${line.productCode}-${line.description}`,
       totalPrice: round2(
         (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0)
@@ -1301,6 +1643,12 @@ export default class PricingTool extends LightningElement {
           line.description,
           REVERSE_REPUTATION_EXTRA_LABELS
         );
+        continue;
+      }
+
+      if (code === SUPERORDER_PRODUCT_CODE) {
+        this.ratingsReviewsEnabled = true;
+        this.superorderEnabled = true;
         continue;
       }
 
@@ -1522,9 +1870,121 @@ export default class PricingTool extends LightningElement {
         ),
         isOneTime: false
       });
+
+      if (this.superorderEnabled) {
+        lines.push({
+          productCode: SUPERORDER_PRODUCT_CODE,
+          quantity: 1,
+          unitPrice: this.superorderPriceIsTbd
+            ? 0
+            : this.applyDiscount(this.fromUsd(SUPERORDER_ANNUAL_PRICE)),
+          description: `Reputation Management — ${SUPERORDER_LABEL}${
+            this.superorderPriceIsTbd ? " (Pricing TBD)" : ""
+          }`,
+          isOneTime: false
+        });
+      }
     }
 
     return [...lines, ...this.buildCommonLineItems()];
+  }
+
+  // ---- Product / feature search ----
+  get searchResults() {
+    return findSearchMatches(this.searchTerm).map((entry, index) => {
+      const isActive = entry.isActive ? entry.isActive(this) : false;
+      const isHighlighted = index === this.searchActiveIndex;
+      return {
+        id: entry.id,
+        label: entry.label,
+        group: entry.group,
+        isActive,
+        isHighlighted,
+        ariaSelected: isHighlighted ? "true" : "false",
+        optionClass:
+          "slds-media slds-listbox__option slds-listbox__option_entity slds-listbox__option_has-meta" +
+          (isHighlighted ? " slds-has-focus" : "")
+      };
+    });
+  }
+
+  get hasSearchResults() {
+    return this.searchResults.length > 0;
+  }
+
+  get searchNoResults() {
+    return Boolean(this.searchTerm.trim()) && !this.hasSearchResults;
+  }
+
+  handleSearchChange(event) {
+    this.searchTerm = (event.detail && event.detail.value) || event.target.value || "";
+    this.searchActiveIndex = 0;
+  }
+
+  handleSearchKeyDown(event) {
+    const count = this.searchResults.length;
+    switch (event.key) {
+      case "ArrowDown":
+        if (count) {
+          event.preventDefault();
+          this.searchActiveIndex = (this.searchActiveIndex + 1) % count;
+        }
+        break;
+      case "ArrowUp":
+        if (count) {
+          event.preventDefault();
+          this.searchActiveIndex = (this.searchActiveIndex - 1 + count) % count;
+        }
+        break;
+      case "Enter":
+        if (count) {
+          event.preventDefault();
+          this.selectSearchEntry(this.searchResults[this.searchActiveIndex].id);
+        }
+        break;
+      case "Escape":
+        this.searchTerm = "";
+        this.searchActiveIndex = 0;
+        break;
+      default:
+        break;
+    }
+  }
+
+  handleSearchResultSelect(event) {
+    this.selectSearchEntry(event.currentTarget.dataset.resultId);
+  }
+
+  selectSearchEntry(id) {
+    const entry = SEARCH_CATALOG.find((candidate) => candidate.id === id);
+    if (!entry) {
+      return;
+    }
+    if (entry.select) {
+      entry.select(this);
+    }
+    this.searchTerm = "";
+    this.searchActiveIndex = 0;
+    this.pendingSearchFocus = entry.focus;
+  }
+
+  // The selected product's section is only in the DOM after the re-render its state change
+  // causes, so the scroll waits for renderedCallback rather than happening in the click.
+  renderedCallback() {
+    if (!this.pendingSearchFocus) {
+      return;
+    }
+    const target = this.template.querySelector(this.pendingSearchFocus);
+    this.pendingSearchFocus = null;
+    if (!target) {
+      return;
+    }
+    if (typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    if (typeof target.focus === "function") {
+      target.focus();
+    }
   }
 
   handleLocationsChange(event) {
@@ -1725,7 +2185,12 @@ export default class PricingTool extends LightningElement {
     this.ratingsReviewsEnabled = event.target.checked;
     if (!this.ratingsReviewsEnabled) {
       this.reputationManagementExtras = [];
+      this.superorderEnabled = false;
     }
+  }
+
+  handleSuperorderToggle(event) {
+    this.superorderEnabled = event.target.checked;
   }
 
   handleRatingsReviewsTierChange(event) {

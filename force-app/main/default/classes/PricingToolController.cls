@@ -25,6 +25,9 @@ public with sharing class PricingToolController {
     // True when the line totals were overridden to match the Renewal's Preceding_Amount__c.
     @AuraEnabled
     public Boolean matchedPrecedingAmount = false;
+    // True when this sync was the first and wrote Initial_Value__c.
+    @AuraEnabled
+    public Boolean initialValueSet = false;
   }
 
   public class ExistingLineItem {
@@ -141,7 +144,7 @@ public with sharing class PricingToolController {
       Id pricebookId = pricebooks[0].Id;
 
       Opportunity opp = [
-        SELECT Id, Pricebook2Id, CurrencyIsoCode, Type, Preceding_Amount__c
+        SELECT Id, Pricebook2Id, CurrencyIsoCode, Type, Preceding_Amount__c, Initial_Value__c
         FROM Opportunity
         WHERE Id = :opportunityId
         LIMIT 1
@@ -153,12 +156,6 @@ public with sharing class PricingToolController {
             'Opportunity first - on a Renewal the product total is set to that amount.'
         );
       }
-      opp.Pricebook2Id = pricebookId;
-      opp.Rate_per_Location__c = ratePerLocation;
-      opp.Term_Length__c = termLength;
-      opp.Discount__c = discountPercent;
-      opp.Number_of_Locations__c = numberOfLocations;
-      update opp;
 
       Set<String> productCodes = new Set<String>();
       for (LineItemRequest item : lineItems) {
@@ -215,6 +212,20 @@ public with sharing class PricingToolController {
         matchLineTotalsTo(lineItemsToInsert, opp.Preceding_Amount__c);
         totalAmount = opp.Preceding_Amount__c;
       }
+      totalAmount = totalAmount.setScale(2, RoundingMode.HALF_UP);
+
+      opp.Pricebook2Id = pricebookId;
+      opp.Rate_per_Location__c = ratePerLocation;
+      opp.Term_Length__c = termLength;
+      opp.Discount__c = discountPercent;
+      opp.Number_of_Locations__c = numberOfLocations;
+      // Initial Value records what the tool first put on the Opportunity. It is written only
+      // while blank, so later syncs leave it alone.
+      Boolean initialValueSet = opp.Initial_Value__c == null;
+      if (initialValueSet) {
+        opp.Initial_Value__c = totalAmount;
+      }
+      update opp;
 
       delete [
         SELECT Id
@@ -230,6 +241,7 @@ public with sharing class PricingToolController {
       result.lineItemCount = lineItemsToInsert.size();
       result.totalAmount = totalAmount;
       result.matchedPrecedingAmount = isRenewal;
+      result.initialValueSet = initialValueSet;
       return result;
     } catch (AuraHandledException e) {
       throw e;

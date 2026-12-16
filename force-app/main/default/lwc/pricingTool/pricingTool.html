@@ -58,6 +58,68 @@
       <lightning-tabset variant="scoped">
         <!-- ============ QUOTE BUILDER ============ -->
         <lightning-tab label="Quote Builder">
+          <!-- Product / feature search: type a word, pick a result, and the product is switched
+               on and scrolled into view. -->
+          <div class="slds-combobox_container product-search slds-m-bottom_medium">
+            <div
+              class="slds-combobox slds-dropdown-trigger slds-dropdown-trigger_click slds-is-open"
+            >
+              <lightning-input
+                data-id="product-search-input"
+                type="search"
+                label="Find a product or feature"
+                placeholder="e.g. SMS, pulse, reviews, call center, discount"
+                value={searchTerm}
+                autocomplete="off"
+                onchange={handleSearchChange}
+                onkeydown={handleSearchKeyDown}
+              ></lightning-input>
+              <template if:true={hasSearchResults}>
+                <div
+                  data-id="product-search-results"
+                  class="slds-dropdown slds-dropdown_length-with-icon-7 slds-dropdown_fluid"
+                  role="listbox"
+                >
+                  <ul class="slds-listbox slds-listbox_vertical" role="presentation">
+                    <template for:each={searchResults} for:item="result">
+                      <li key={result.id} role="presentation" class="slds-listbox__item">
+                        <div
+                          data-result-id={result.id}
+                          class={result.optionClass}
+                          role="option"
+                          aria-selected={result.ariaSelected}
+                          onclick={handleSearchResultSelect}
+                        >
+                          <span class="slds-media__body">
+                            <span
+                              class="slds-listbox__option-text slds-listbox__option-text_entity"
+                              >{result.label}</span
+                            >
+                            <span class="slds-listbox__option-meta">{result.group}</span>
+                          </span>
+                          <template if:true={result.isActive}>
+                            <span class="slds-media__figure slds-media__figure_reverse">
+                              <span class="slds-badge slds-theme_success">Added</span>
+                            </span>
+                          </template>
+                        </div>
+                      </li>
+                    </template>
+                  </ul>
+                </div>
+              </template>
+            </div>
+            <template if:true={searchNoResults}>
+              <p
+                data-id="product-search-no-results"
+                class="slds-text-body_small slds-m-top_xx-small"
+                style="color: #706e6b"
+              >
+                No products or features match "{searchTerm}".
+              </p>
+            </template>
+          </div>
+
           <template if:true={isExpansionOpportunity}>
             <lightning-input
               data-id="include-base-package-toggle"
@@ -374,6 +436,26 @@
                 onchange={handleReputationManagementExtrasChange}
                 class="slds-m-bottom_medium"
               ></lightning-checkbox-group>
+
+              <lightning-input
+                data-id="superorder-toggle"
+                type="checkbox"
+                label="Superorder (Pricing TBD)"
+                checked={superorderEnabled}
+                onchange={handleSuperorderToggle}
+                class="slds-m-bottom_x-small"
+              ></lightning-input>
+              <template if:true={superorderEnabled}>
+                <template if:true={superorderPriceIsTbd}>
+                  <p
+                    data-id="superorder-tbd-note"
+                    class="slds-text-body_small slds-m-bottom_medium"
+                    style="color: #706e6b"
+                  >
+                    {superorderTbdMessage}
+                  </p>
+                </template>
+              </template>
 
               <template if:true={ratingsReviewsResult}>
                 <div class="slds-box slds-theme_shade">
@@ -1098,11 +1180,16 @@
                     </td>
                     <td>{line.quantity}</td>
                     <td>
-                      <lightning-formatted-number
-                        value={line.totalPrice}
-                        format-style="currency"
-                        currency-code={currencyCode}
-                      ></lightning-formatted-number>
+                      <template if:true={line.isPriceTbd}>
+                        <span data-id="price-tbd">TBD</span>
+                      </template>
+                      <template if:false={line.isPriceTbd}>
+                        <lightning-formatted-number
+                          value={line.totalPrice}
+                          format-style="currency"
+                          currency-code={currencyCode}
+                        ></lightning-formatted-number>
+                      </template>
                     </td>
                   </tr>
                 </template>

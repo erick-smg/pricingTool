@@ -200,10 +200,13 @@ private class PricingToolControllerTest {
       }
     }
     System.assertEquals(100000.01, lineSum);
-    System.assertEquals(
-      100000.01,
-      [SELECT Amount FROM Opportunity WHERE Id = :opp.Id].Amount
-    );
+    Opportunity synced = [
+      SELECT Amount, Initial_Value__c
+      FROM Opportunity
+      WHERE Id = :opp.Id
+    ];
+    System.assertEquals(100000.01, synced.Amount);
+    System.assertEquals(100000.01, synced.Initial_Value__c);
   }
 
   @isTest
@@ -261,6 +264,84 @@ private class PricingToolControllerTest {
       100,
       thirds[0].TotalPrice + thirds[1].TotalPrice + thirds[2].TotalPrice,
       'Zero-priced lines are split evenly and must still add up exactly.'
+    );
+  }
+
+  @isTest
+  static void syncLineItems_setsInitialValueOnFirstSyncOnly() {
+    getSmgPricebook();
+    Opportunity opp = createOpportunity();
+
+    PricingToolController.SyncResult first = PricingToolController.syncLineItems(
+      opp.Id,
+      JSON.serialize(
+        new List<PricingToolController.LineItemRequest>{
+          lineRequest('BASE-STD-FOUND', 1, 60000),
+          lineRequest('EX-PULSE', 2, 20000)
+        }
+      ),
+      50,
+      '36 months (standard)',
+      0,
+      100
+    );
+    System.assertEquals(true, first.initialValueSet);
+    System.assertEquals(
+      100000,
+      [SELECT Initial_Value__c FROM Opportunity WHERE Id = :opp.Id].Initial_Value__c
+    );
+
+    Test.startTest();
+    PricingToolController.SyncResult second = PricingToolController.syncLineItems(
+      opp.Id,
+      JSON.serialize(
+        new List<PricingToolController.LineItemRequest>{
+          lineRequest('BASE-STD-FOUND', 1, 90000)
+        }
+      ),
+      75,
+      '24 months',
+      0,
+      100
+    );
+    Test.stopTest();
+
+    System.assertEquals(false, second.initialValueSet);
+    Opportunity after = [
+      SELECT Initial_Value__c, Amount
+      FROM Opportunity
+      WHERE Id = :opp.Id
+    ];
+    System.assertEquals(100000, after.Initial_Value__c, 'A later sync must not change Initial Value.');
+    System.assertEquals(90000, after.Amount);
+  }
+
+  @isTest
+  static void syncLineItems_keepsInitialValueAlreadyOnTheOpportunity() {
+    getSmgPricebook();
+    Opportunity opp = createOpportunity();
+    opp.Initial_Value__c = 42000;
+    update opp;
+
+    Test.startTest();
+    PricingToolController.SyncResult result = PricingToolController.syncLineItems(
+      opp.Id,
+      JSON.serialize(
+        new List<PricingToolController.LineItemRequest>{
+          lineRequest('BASE-STD-FOUND', 1, 60000)
+        }
+      ),
+      50,
+      '36 months (standard)',
+      0,
+      100
+    );
+    Test.stopTest();
+
+    System.assertEquals(false, result.initialValueSet);
+    System.assertEquals(
+      42000,
+      [SELECT Initial_Value__c FROM Opportunity WHERE Id = :opp.Id].Initial_Value__c
     );
   }
 

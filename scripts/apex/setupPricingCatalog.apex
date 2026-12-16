@@ -59,6 +59,7 @@ Map<String, String> productNamesByCode = new Map<String, String>{
   'RR-PREMIUM' => 'Reputation Management - Premium',
   'RR-PRO' => 'Reputation Management - Pro',
   'RR-BASIC' => 'Reputation Management - Basic',
+  'RR-SUPERORDER' => 'Reputation Management - Superorder',
 
   // Ignite EX
   'EX-ENG1CONSULT' => 'Ignite EX - Long Form Annual Survey (1 Engagement + 1 Consultative)',

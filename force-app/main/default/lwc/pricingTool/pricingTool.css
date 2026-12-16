@@ -2,6 +2,10 @@
   display: block;
 }
 
+.product-search .slds-listbox__option {
+  cursor: pointer;
+}
+
 .slds-text-title {
   color: var(--lwc-colorTextWeak, #706e6b);
   margin-bottom: 0.25rem;
